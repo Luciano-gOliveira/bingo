@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Bingo 75 Bolas</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    .app-shell {
+      height: 100dvh;
+      max-width: 460px;
+      margin: 0 auto;
+    }
+
+    /* Animação suave ao sortear nova bola */
+    @keyframes popBall {
+      0% { transform: scale(0.5) rotate(-12deg); opacity: 0; }
+      70% { transform: scale(1.08) rotate(3deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popBall 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    /* Animação de célula marcada */
+    @keyframes markCell {
+      0% { transform: scale(0.88); }
+      60% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+    .animate-mark {
+      animation: markCell 0.2s ease-out;
+    }
+
+    /* Shake suave para aviso de bingo inválido */
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    .animate-shake {
+      animation: shake 0.38s ease-in-out;
+    }
+  </style>
+</head>
+<body class="select-none bg-zinc-950 text-zinc-100">
+  <!-- Canvas de confete em tela cheia -->
+  <canvas id="confetti-canvas" class="pointer-events-none fixed inset-0 z-50 h-full w-full"></canvas>
+
+  <!-- Container Principal 100dvh -->
+  <div class="app-shell flex flex-col justify-between px-3 py-2.5">
+    
+    <!-- TOPO: Abas de Modo + Botão de Som -->
+    <header class="flex items-center justify-between gap-2 pb-2">
+      <div class="grid flex-1 grid-cols-2 rounded-2xl bg-zinc-900 p-1 ring-1 ring-zinc-800">
+        <button
+          id="tab-solo"
+          class="rounded-xl py-2 text-xs font-bold tracking-wide transition-all sm:text-sm bg-emerald-500 text-zinc-950 shadow"
+        >
+          Modo Solo
+        </button>
+        <button
+          id="tab-card"
+          class="rounded-xl py-2 text-xs font-bold tracking-wide transition-all sm:text-sm text-zinc-400 hover:text-zinc-200"
+        >
+          Apenas Cartela
+        </button>
+      </div>
+
+      <button
+        id="btn-sound"
+        aria-label="Alternar som"
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 text-zinc-200 ring-1 ring-zinc-800 transition active:scale-95"
+      >
+        <!-- Ícone Som Ligado -->
+        <svg id="icon-sound-on" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <!-- Ícone Som Mutado -->
+        <svg id="icon-sound-off" class="hidden h-5 w-5 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+      </button>
+    </header>
+
+    <!-- PAINEL DO SORTEADOR (Visível apenas no Modo Solo) -->
+    <section id="caller-panel" class="mb-2 rounded-3xl bg-zinc-900/90 p-3 ring-1 ring-zinc-800">
+      <div class="flex items-center justify-between gap-3">
+        <!-- Bola Atual -->
+        <div class="flex items-center gap-3">
+          <div
+            id="current-ball"
+            class="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full bg-zinc-800 shadow-inner ring-2 ring-zinc-700"
+          >
+            <span id="current-letter" class="text-xs font-extrabold leading-none tracking-widest text-zinc-400">--</span>
+            <span id="current-number" class="text-3xl font-black leading-none text-white">--</span>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
+              <span>Últimas bolas</span>
+              <span id="drawn-count" class="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-bold text-zinc-300">0/75</span>
+            </div>
+            <div id="history-list" class="flex h-9 items-center gap-1.5">
+              <span class="text-xs text-zinc-500">Nenhuma ainda</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controles do Sorteador -->
+      <div class="mt-3 flex items-center gap-2">
+        <button
+          id="btn-draw"
+          class="flex-1 rounded-2xl bg-emerald-500 py-3 text-sm font-black uppercase tracking-wider text-zinc-950 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98] hover:bg-emerald-400"
+        >
+          Sortear Bola
+        </button>
+
+        <button
+          id="btn-auto"
+          class="flex items-center gap-2 rounded-2xl bg-zinc-800 px-3.5 py-3 text-xs font-bold text-zinc-300 ring-1 ring-zinc-700 transition active:scale-[0.98]"
+        >
+          <span id="auto-dot" class="h-2.5 w-2.5 rounded-full bg-zinc-500 transition-colors"></span>
+          <span id="auto-label">Auto 3s</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- CABEÇALHO DO MODO APENAS CARTELA -->
+    <section id="card-only-banner" class="hidden mb-2 rounded-2xl bg-zinc-900/80 px-4 py-2.5 text-center ring-1 ring-zinc-800">
+      <p class="text-xs font-semibold text-zinc-300">
+        Modo Salão: toque nos números conforme forem sorteados na mesa.
+      </p>
+    </section>
+
+    <!-- CARTELA 5x5 B-I-N-G-O -->
+    <main class="flex flex-1 flex-col justify-center">
+      <!-- Letras B-I-N-G-O -->
+      <div class="mb-1.5 grid grid-cols-5 gap-1.5">
+        <div class="flex h-9 items-center justify-center rounded-xl bg-sky-500/15 text-base font-black text-sky-400 ring-1 ring-sky-500/30">B</div>
+        <div class="flex h-9 items-center justify-center rounded-xl bg-violet-500/15 text-base font-black text-violet-400 ring-1 ring-violet-500/30">I</div>
+        <div class="flex h-9 items-center justify-center rounded-xl bg-amber-500/15 text-base font-black text-amber-400 ring-1 ring-amber-500/30">N</div>
+        <div class="flex h-9 items-center justify-center rounded-xl bg-emerald-500/15 text-base font-black text-emerald-400 ring-1 ring-emerald-500/30">G</div>
+        <div class="flex h-9 items-center justify-center rounded-xl bg-rose-500/15 text-base font-black text-rose-400 ring-1 ring-rose-500/30">O</div>
+      </div>
+
+      <!-- Grid 5x5 -->
+      <div id="bingo-grid" class="grid grid-cols-5 gap-1.5">
+        <!-- Células geradas via JavaScript -->
+      </div>
+    </main>
+
+    <!-- TOAST DE FEEDBACK -->
+    <div id="toast" class="pointer-events-none fixed left-1/2 top-16 z-40 w-[90%] max-w-sm -translate-x-1/2 translate-y-0 rounded-2xl bg-zinc-900/95 px-4 py-3 text-center text-xs font-bold text-zinc-100 opacity-0 shadow-2xl ring-1 ring-zinc-700 transition-all duration-200"></div>
+
+    <!-- RODAPÉ: Botão Nova Cartela + Botão BINGO! -->
+    <footer class="mt-2.5 flex items-center gap-2 pb-1">
+      <button
+        id="btn-new-card"
+        class="rounded-2xl bg-zinc-900 px-4 py-4 text-xs font-bold text-zinc-300 ring-1 ring-zinc-800 transition active:scale-95 hover:bg-zinc-800"
+      >
+        Nova Cartela
+      </button>
+
+      <button
+        id="btn-bingo"
+        class="flex-1 rounded-2xl bg-amber-400 py-4 text-base font-black uppercase tracking-widest text-zinc-950 shadow-lg shadow-amber-400/20 transition active:scale-[0.98] hover:bg-amber-300"
+      >
+        BINGO!
+      </button>
+    </footer>
+  </div>
+
+  <!-- MODAL DE VITÓRIA -->
+  <div id="win-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-xs rounded-3xl bg-zinc-900 p-6 text-center shadow-2xl ring-1 ring-amber-400/40">
+      <div class="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-amber-400/15 text-3xl ring-2 ring-amber-400">
+        🏆
+      </div>
+      <h2 class="text-2xl font-black tracking-tight text-amber-400">BINGO!</h2>
+      <p id="win-summary" class="mt-2 text-sm font-medium text-zinc-300">
+        Você completou uma linha válida!
+      </p>
+      <div id="win-stats" class="mt-3 rounded-2xl bg-zinc-950/60 p-3 text-xs font-semibold text-zinc-400"></div>
+      <button
+        id="btn-play-again"
+        class="mt-5 w-full rounded-2xl bg-emerald-500 py-3.5 text-sm font-black uppercase tracking-wider text-zinc-950 transition active:scale-95 hover:bg-emerald-400"
+      >
+        Jogar Novamente
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Configurações e Estado do Jogo
+     */
+    const COLUMNS = [
+      { letter: 'B', min: 1, max: 15, color: 'text-sky-400', ring: 'ring-sky-500', bg: 'bg-sky-500' },
+      { letter: 'I', min: 16, max: 30, color: 'text-violet-400', ring: 'ring-violet-500', bg: 'bg-violet-500' },
+      { letter: 'N', min: 31, max: 45, color: 'text-amber-400', ring: 'ring-amber-500', bg: 'bg-amber-500' },
+      { letter: 'G', min: 46, max: 60, color: 'text-emerald-400', ring: 'ring-emerald-500', bg: 'bg-emerald-500' },
+      { letter: 'O', min: 61, max: 75, color: 'text-rose-400', ring: 'ring-rose-500', bg: 'bg-rose-500' }
+    ];
+
+    const state = {
+      mode: 'solo', // 'solo' | 'card'
+      card: [], // 5x5 matrix de { value: number | 'FREE', marked: boolean }
+      drawnNumbers: [], // histórico em ordem de sorteio
+      availableNumbers: [], // números ainda não sorteados
+      autoDrawTimer: null,
+      soundEnabled: true,
+      hasWon: false
+    };
+
+    /**
+     * Efeitos Sonoros Sintetizados via Web Audio API
+     */
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, duration, type = 'sine', volume = 0.08, delay = 0) {
+      if (!state.soundEnabled) return;
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(volume, ctx.currentTime + delay + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + delay);
+      osc.stop(ctx.currentTime + delay + duration + 0.02);
+    }
+
+    const sounds = {
+      draw() {
+        playTone(520, 0.11, 'triangle', 0.1);
+        playTone(740, 0.14, 'sine', 0.09, 0.06);
+      },
+      mark(isMarking) {
+        if (isMarking) {
+          playTone(620, 0.08, 'sine', 0.07);
+        } else {
+          playTone(320, 0.07, 'sine', 0.05);
+        }
+      },
+      error() {
+        playTone(220, 0.15, 'sawtooth', 0.05);
+        playTone(180, 0.18, 'sawtooth', 0.05, 0.12);
+      },
+      win() {
+        const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+        const times = [0, 0.1, 0.2, 0.3, 0.45, 0.56];
+        notes.forEach((n, i) => playTone(n, i === 5 ? 0.5 : 0.18, 'triangle', 0.12, times[i]));
+      }
+    };
+
+    /**
+     * Utilitários
+     */
+    function getLetterInfo(num) {
+      return COLUMNS.find(c => num >= c.min && num <= c.max) || COLUMNS[0];
+    }
+
+    function shuffle(array) {
+      const arr = [...array];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    let toastTimeout = null;
+    function showToast(msg, isError = false) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = `pointer-events-none fixed left-1/2 top-16 z-40 w-[90%] max-w-sm -translate-x-1/2 rounded-2xl px-4 py-3 text-center text-xs font-bold shadow-2xl ring-1 transition-all duration-200 opacity-100 ${
+        isError
+          ? 'bg-rose-950/95 text-rose-200 ring-rose-500/50'
+          : 'bg-zinc-900/95 text-emerald-300 ring-emerald-500/40'
+      }`;
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    /**
+     * Geração de Cartela e Reinício do Sorteador
+     */
+    function generateCard() {
+      const grid = Array.from({ length: 5 }, () => Array(5).fill(null));
+      for (let col = 0; col < 5; col++) {
+        const { min, max } = COLUMNS[col];
+        const pool = [];
+        for (let n = min; n <= max; n++) pool.push(n);
+        const selected = shuffle(pool).slice(0, 5);
+        for (let row = 0; row < 5; row++) {
+          if (row === 2 && col === 2) {
+            grid[row][col] = { value: 'FREE', marked: true };
+          } else {
+            grid[row][col] = { value: selected[row], marked: false };
+          }
+        }
+      }
+      state.card = grid;
+      state.hasWon = false;
+      renderCard();
+    }
+
+    function resetCaller() {
+      stopAutoDraw();
+      state.drawnNumbers = [];
+      state.availableNumbers = shuffle(Array.from({ length: 75 }, (_, i) => i + 1));
+      updateCallerUI();
+    }
+
+    function newGame() {
+      document.getElementById('win-modal').classList.add('hidden');
+      document.getElementById('win-modal').classList.remove('flex');
+      generateCard();
+      resetCaller();
+    }
+
+    /**
+     * Renderização da Cartela 5x5
+     */
+    function renderCard() {
+      const gridEl = document.getElementById('bingo-grid');
+      gridEl.innerHTML = '';
+
+      for (let row = 0; row < 5; row++) {
+        for (let col = 0; col < 5; col++) {
+          const cell = state.card[row][col];
+          const isFree = cell.value === 'FREE';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.row = row;
+          btn.dataset.col = col;
+
+          const baseClasses =
+            'aspect-square flex flex-col items-center justify-center rounded-2xl text-xl sm:text-2xl font-black transition-all duration-150 active:scale-95 ring-1';
+
+          if (isFree) {
+            btn.className = `${baseClasses} bg-amber-400 text-zinc-950 ring-amber-300 shadow-inner text-xs sm:text-sm tracking-wider`;
+            btn.innerHTML = '<span>★</span><span class="text-[10px] font-black leading-none">FREE</span>';
+          } else if (cell.marked) {
+            btn.className = `${baseClasses} bg-emerald-500 text-zinc-950 ring-emerald-300 shadow-lg shadow-emerald-500/20`;
+            btn.textContent = cell.value;
+          } else {
+            btn.className = `${baseClasses} bg-zinc-900 text-zinc-100 ring-zinc-800 hover:bg-zinc-800/80`;
+            btn.textContent = cell.value;
+          }
+
+          btn.addEventListener('click', () => toggleCell(row, col, btn));
+          gridEl.appendChild(btn);
+        }
+      }
+    }
+
+    function toggleCell(row, col, btn) {
+      const cell = state.card[row][col];
+      if (cell.value === 'FREE') return;
+      cell.marked = !cell.marked;
+      sounds.mark(cell.marked);
+
+      if (cell.marked) {
+        btn.className =
+          'aspect-square flex flex-col items-center justify-center rounded-2xl text-xl sm:text-2xl font-black transition-all duration-150 active:scale-95 ring-1 bg-emerald-500 text-zinc-950 ring-emerald-300 shadow-lg shadow-emerald-500/20 animate-mark';
+      } else {
+        btn.className =
+          'aspect-square flex flex-col items-center justify-center rounded-2xl text-xl sm:text-2xl font-black transition-all duration-150 active:scale-95 ring-1 bg-zinc-900 text-zinc-100 ring-zinc-800 hover:bg-zinc-800/80';
+      }
+    }
+
+    /**
+     * Lógica do Sorteador (Modo Solo)
+     */
+    function drawBall() {
+      if (state.availableNumbers.length === 0) {
+        stopAutoDraw();
+        showToast('Todas as 75 bolas já foram sorteadas!');
+        return;
+      }
+
+      const next = state.availableNumbers.pop();
+      state.drawnNumbers.push(next);
+      sounds.draw();
+      updateCallerUI(true);
+    }
+
+    function updateCallerUI(animate = false) {
+      const ballEl = document.getElementById('current-ball');
+      const letterEl = document.getElementById('current-letter');
+      const numEl = document.getElementById('current-number');
+      const countEl = document.getElementById('drawn-count');
+      const historyEl = document.getElementById('history-list');
+
+      countEl.textContent = `${state.drawnNumbers.length}/75`;
+
+      if (state.drawnNumbers.length === 0) {
+        ballEl.className =
+          'flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full bg-zinc-800 shadow-inner ring-2 ring-zinc-700';
+        letterEl.textContent = '--';
+        letterEl.className = 'text-xs font-extrabold leading-none tracking-widest text-zinc-400';
+        numEl.textContent = '--';
+        historyEl.innerHTML = '<span class="text-xs text-zinc-500">Nenhuma ainda</span>';
+        return;
+      }
+
+      const current = state.drawnNumbers[state.drawnNumbers.length - 1];
+      const info = getLetterInfo(current);
+
+      ballEl.className = `flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full bg-zinc-950 shadow-lg ring-4 ${info.ring}`;
+      if (animate) {
+        ballEl.classList.remove('animate-pop');
+        void ballEl.offsetWidth; // força reflow
+        ballEl.classList.add('animate-pop');
+      }
+
+      letterEl.textContent = info.letter;
+      letterEl.className = `text-xs font-black leading-none tracking-widest ${info.color}`;
+      numEl.textContent = current;
+
+      // Últimas 5 bolas (excluindo a atual)
+      const previous = state.drawnNumbers.slice(0, -1).slice(-5).reverse();
+      if (previous.length === 0) {
+        historyEl.innerHTML = '<span class="text-xs text-zinc-500">Primeira bola!</span>';
+      } else {
+        historyEl.innerHTML = previous
+          .map(n => {
+            const c = getLetterInfo(n);
+            return `<div class="flex h-8 w-8 flex-col items-center justify-center rounded-full bg-zinc-950 text-[11px] font-black leading-none ring-1 ${c.ring}/70">
+              <span class="text-[8px] ${c.color}">${c.letter}</span>
+              <span class="text-zinc-100">${n}</span>
+            </div>`;
+          })
+          .join('');
+      }
+    }
+
+    function toggleAutoDraw() {
+      if (state.autoDrawTimer) {
+        stopAutoDraw();
+      } else {
+        drawBall();
+        state.autoDrawTimer = setInterval(drawBall, 3000);
+        document.getElementById('auto-dot').className = 'h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse';
+        document.getElementById('btn-auto').className =
+          'flex items-center gap-2 rounded-2xl bg-emerald-500/15 px-3.5 py-3 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/40 transition active:scale-[0.98]';
+      }
+    }
+
+    function stopAutoDraw() {
+      if (state.autoDrawTimer) {
+        clearInterval(state.autoDrawTimer);
+        state.autoDrawTimer = null;
+      }
+      document.getElementById('auto-dot').className = 'h-2.5 w-2.5 rounded-full bg-zinc-500';
+      document.getElementById('btn-auto').className =
+        'flex items-center gap-2 rounded-2xl bg-zinc-800 px-3.5 py-3 text-xs font-bold text-zinc-300 ring-1 ring-zinc-700 transition active:scale-[0.98]';
+    }
+
+    /**
+     * Validação de BINGO!
+     */
+    function isCellValid(cell) {
+      if (cell.value === 'FREE') return true;
+      if (!cell.marked) return false;
+      if (state.mode === 'solo') {
+        return state.drawnNumbers.includes(cell.value);
+      }
+      return true;
+    }
+
+    function checkBingo() {
+      const card = state.card;
+      const linesWon = [];
+
+      // Verifica se marcou algum número ainda não sorteado no modo solo
+      if (state.mode === 'solo') {
+        const uncalledMarked = [];
+        for (let r = 0; r < 5; r++) {
+          for (let c = 0; c < 5; c++) {
+            const cell = card[r][c];
+            if (cell.value !== 'FREE' && cell.marked && !state.drawnNumbers.includes(cell.value)) {
+              uncalledMarked.push(cell.value);
+            }
+          }
+        }
+        if (uncalledMarked.length > 0) {
+          triggerInvalidFeedback(`Atenção: o número ${uncalledMarked[0]} ainda não foi sorteado!`);
+          return;
+        }
+      }
+
+      // Linhas
+      for (let r = 0; r < 5; r++) {
+        if (card[r].every(isCellValid)) linesWon.push(`Linha ${r + 1}`);
+      }
+      // Colunas
+      for (let c = 0; c < 5; c++) {
+        if ([0, 1, 2, 3, 4].every(r => isCellValid(card[r][c]))) {
+          linesWon.push(`Coluna ${COLUMNS[c].letter}`);
+        }
+      }
+      // Diagonais
+      if ([0, 1, 2, 3, 4].every(i => isCellValid(card[i][i]))) {
+        linesWon.push('Diagonal Principal');
+      }
+      if ([0, 1, 2, 3, 4].every(i => isCellValid(card[i][4 - i]))) {
+        linesWon.push('Diagonal Secundária');
+      }
+      // Cartela Cheia
+      const isFull = card.every(row => row.every(isCellValid));
+
+      if (isFull || linesWon.length > 0) {
+        stopAutoDraw();
+        state.hasWon = true;
+        sounds.win();
+        launchConfetti();
+
+        const summaryEl = document.getElementById('win-summary');
+        const statsEl = document.getElementById('win-stats');
+
+        summaryEl.textContent = isFull
+          ? 'Incrível! Você fechou a CARTELA CHEIA!'
+          : `Você fechou: ${linesWon.join(', ')}!`;
+
+        statsEl.textContent =
+          state.mode === 'solo'
+            ? `Bolas sorteadas até o Bingo: ${state.drawnNumbers.length} de 75`
+            : 'Validado no Modo Salão (Apenas Cartela)';
+
+        const modal = document.getElementById('win-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      } else {
+        triggerInvalidFeedback('Ainda falta marcar para completar linha, coluna ou diagonal!');
+      }
+    }
+
+    function triggerInvalidFeedback(msg) {
+      sounds.error();
+      showToast(msg, true);
+      const btn = document.getElementById('btn-bingo');
+      btn.classList.remove('animate-shake');
+      void btn.offsetWidth;
+      btn.classList.add('animate-shake');
+    }
+
+    /**
+     * Efeito de Confete em Canvas
+     */
+    function launchConfetti() {
+      const canvas = document.getElementById('confetti-canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      const colors = ['#34d399', '#fbbf24', '#38bdf8', '#a78bfa', '#fb7185', '#f4f4f5'];
+      const particles = Array.from({ length: 120 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height * -0.5 - 20,
+        w: Math.random() * 9 + 5,
+        h: Math.random() * 5 + 3,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        vy: Math.random() * 3.5 + 2.5,
+        vx: (Math.random() - 0.5) * 2.5,
+        rot: Math.random() * 360,
+        vRot: (Math.random() - 0.5) * 8
+      }));
+
+      let frames = 0;
+      function animate() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles.forEach(p => {
+          p.y += p.vy;
+          p.x += p.vx;
+          p.rot += p.vRot;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate((p.rot * Math.PI) / 180);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        });
+        frames++;
+        if (frames < 210) {
+          requestAnimationFrame(animate);
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+      requestAnimationFrame(animate);
+    }
+
+    /**
+     * Troca de Modo (Solo / Apenas Cartela)
+     */
+    function setMode(mode) {
+      state.mode = mode;
+      const tabSolo = document.getElementById('tab-solo');
+      const tabCard = document.getElementById('tab-card');
+      const callerPanel = document.getElementById('caller-panel');
+      const cardBanner = document.getElementById('card-only-banner');
+
+      if (mode === 'solo') {
+        tabSolo.className = 'rounded-xl py-2 text-xs font-bold tracking-wide transition-all sm:text-sm bg-emerald-500 text-zinc-950 shadow';
+        tabCard.className = 'rounded-xl py-2 text-xs font-bold tracking-wide transition-all sm:text-sm text-zinc-400 hover:text-zinc-200';
+        callerPanel.classList.remove('hidden');
+        cardBanner.classList.add('hidden');
+      } else {
+        stopAutoDraw();
+        tabCard.className = 'rounded-xl py-2 text-xs font-bold tracking-wide transition-all sm:text-sm bg-emerald-500 text-zinc-950 shadow';
+        tabSolo.className = 'rounded-xl py-2 text-xs font-bold tracking-wide transition-all sm:text-sm text-zinc-400 hover:text-zinc-200';
+        callerPanel.classList.add('hidden');
+        cardBanner.classList.remove('hidden');
+      }
+    }
+
+    /**
+     * Listeners
+     */
+    document.getElementById('tab-solo').addEventListener('click', () => setMode('solo'));
+    document.getElementById('tab-card').addEventListener('click', () => setMode('card'));
+    document.getElementById('btn-draw').addEventListener('click', drawBall);
+    document.getElementById('btn-auto').addEventListener('click', toggleAutoDraw);
+    document.getElementById('btn-new-card').addEventListener('click', () => {
+      generateCard();
+      showToast('Nova cartela gerada!');
+    });
+    document.getElementById('btn-bingo').addEventListener('click', checkBingo);
+    document.getElementById('btn-play-again').addEventListener('click', newGame);
+
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('icon-sound-on').classList.toggle('hidden', !state.soundEnabled);
+      document.getElementById('icon-sound-off').classList.toggle('hidden', state.soundEnabled);
+    });
+
+    // Inicialização
+    window.addEventListener('load', () => {
+      newGame();
+    });
+  </script>
+</body>
+</html>
